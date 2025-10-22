@@ -14,14 +14,6 @@ export const useConfigStore = defineStore('config', () => {
       bucket: '',
       accessKey: '',
       secretKey: ''
-    },
-    {
-      id: 2,
-      name: 'MinIO服务器2',
-      endpoint: '',
-      bucket: '',
-      accessKey: '',
-      secretKey: ''
     }
   ])
 
@@ -45,10 +37,13 @@ export const useConfigStore = defineStore('config', () => {
         const parsed = JSON.parse(decryptedData)
 
         if (parsed.servers) {
-          servers.value = parsed.servers
+          // 仅保留第一个服务器配置
+          const list = Array.isArray(parsed.servers) ? parsed.servers.slice(0, 1) : []
+          servers.value = list.length > 0 ? list : servers.value
         }
         if (parsed.selectedServerId) {
-          selectedServerId.value = parsed.selectedServerId
+          // 仅保留一个服务器时，将选中ID重置为第一个
+          selectedServerId.value = servers.value[0]?.id || 1
         }
       }
     } catch (error) {

@@ -1,7 +1,12 @@
 <template>
   <div class="server-config">
     <!-- 服务器选择 -->
-    <el-radio-group v-model="selectedServerId" @change="onServerChange" class="server-selector">
+    <el-radio-group
+      v-if="servers.length > 1"
+      v-model="selectedServerId"
+      @change="onServerChange"
+      class="server-selector"
+    >
       <el-radio-button
         v-for="server in servers"
         :key="server.id"
