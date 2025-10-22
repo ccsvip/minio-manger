@@ -102,12 +102,6 @@
             class="markdown-textarea"
           />
         </div>
-
-        <!-- 渲染预览 -->
-        <div class="rendered-preview">
-          <h4>渲染效果预览</h4>
-          <div class="rendered-content" v-html="renderedMarkdown"></div>
-        </div>
       </div>
 
       <!-- 快速模板 -->
@@ -127,13 +121,7 @@
           >
             文件列表
           </el-button>
-          <el-button
-            size="small"
-            @click="applyTemplate('document-index')"
-            :disabled="!hasDocuments"
-          >
-            文档索引
-          </el-button>
+          
           <el-button
             size="small"
             @click="applyTemplate('media-list')"
@@ -178,7 +166,6 @@ import {
   downloadFile,
   copyToClipboard
 } from '../utils/format'
-import { marked } from 'marked'
 import { ElMessage } from 'element-plus'
 import {
   CopyDocument,
@@ -192,7 +179,7 @@ const configStore = useConfigStore()
 const files = ref([])
 const markdownContent = ref('')
 const copying = ref(false)
-const renderedMarkdown = ref('')
+// 已移除渲染效果预览
 
 // 生成选项
 const options = ref({
@@ -200,7 +187,9 @@ const options = ref({
   includeFileSize: false,
   groupByType: false,
   title: '文件列表',
-  linkFormat: 'icon'
+  linkFormat: 'icon',
+  noBullets: false,
+  imageAsLink: false
 })
 
 // 计算属性
@@ -283,20 +272,10 @@ const generateMarkdown = () => {
     }
 
     markdownContent.value = generateMarkdownContent(filesToProcess, options.value)
-    updateRenderedPreview()
 
     ElMessage.success('Markdown生成成功')
   } catch (error) {
     ElMessage.error('生成失败: ' + error.message)
-  }
-}
-
-const updateRenderedPreview = () => {
-  try {
-    renderedMarkdown.value = marked.parse(markdownContent.value)
-  } catch (error) {
-    console.error('Markdown渲染失败:', error)
-    renderedMarkdown.value = '<p>渲染失败</p>'
   }
 }
 
@@ -328,7 +307,6 @@ const downloadMarkdown = () => {
 
 const clearMarkdown = () => {
   markdownContent.value = ''
-  renderedMarkdown.value = ''
 }
 
 const resetOptions = () => {
@@ -337,7 +315,9 @@ const resetOptions = () => {
     includeFileSize: false,
     groupByType: false,
     title: '文件列表',
-    linkFormat: 'icon'
+    linkFormat: 'icon',
+    noBullets: false,
+    imageAsLink: false
   }
 }
 
@@ -349,7 +329,9 @@ const applyTemplate = (templateType) => {
         includeFileSize: false,
         groupByType: true,
         title: '图片画廊',
-        linkFormat: 'icon'
+        linkFormat: 'icon',
+        noBullets: true,
+        imageAsLink: false
       }
       break
 
@@ -359,17 +341,9 @@ const applyTemplate = (templateType) => {
         includeFileSize: true,
         groupByType: false,
         title: '文件列表',
-        linkFormat: 'text'
-      }
-      break
-
-    case 'document-index':
-      options.value = {
-        includeTitle: true,
-        includeFileSize: false,
-        groupByType: true,
-        title: '文档索引',
-        linkFormat: 'icon'
+        linkFormat: 'text',
+        noBullets: true,
+        imageAsLink: false
       }
       break
 
@@ -379,7 +353,9 @@ const applyTemplate = (templateType) => {
         includeFileSize: true,
         groupByType: true,
         title: '媒体文件列表',
-        linkFormat: 'icon'
+        linkFormat: 'icon',
+        noBullets: true,
+        imageAsLink: true
       }
       break
   }
@@ -489,41 +465,6 @@ startHistoryWatcher()
 
 .markdown-textarea {
   font-family: 'Courier New', monospace;
-}
-
-.rendered-preview {
-  margin-top: 20px;
-}
-
-.rendered-preview h4 {
-  margin-bottom: 10px;
-}
-
-.rendered-content {
-  padding: 15px;
-  border: 1px solid #ebeef5;
-  border-radius: 4px;
-  background-color: #fafafa;
-  min-height: 100px;
-}
-
-.rendered-content :deep(img) {
-  max-width: 100%;
-  height: auto;
-}
-
-.rendered-content :deep(pre) {
-  background-color: #f5f5f5;
-  padding: 10px;
-  border-radius: 4px;
-  overflow-x: auto;
-}
-
-.rendered-content :deep(code) {
-  background-color: #f5f5f5;
-  padding: 2px 4px;
-  border-radius: 3px;
-  font-size: 0.9em;
 }
 
 .quick-templates {

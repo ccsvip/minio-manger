@@ -47,13 +47,14 @@ export const getFileNameWithoutExtension = (fileName) => {
 }
 
 // 生成Markdown链接
-export const generateMarkdownLink = (file, urlType = 'direct') => {
+export const generateMarkdownLink = (file, options = {}) => {
+  const { imageAsLink = false } = options || {}
   const fileName = getFileNameWithoutExtension(file.originalName)
   const url = file.url
 
   switch (file.type) {
     case 'image':
-      return `![${fileName}](${url})`
+      return imageAsLink ? `[${fileName}](${url})` : `![${fileName}](${url})`
 
     case 'video':
       return `[🎥 ${fileName}](${url})`
@@ -95,7 +96,9 @@ export const generateMarkdownContent = (files, options = {}) => {
     includeTitle = true,
     includeFileSize = false,
     groupByType = false,
-    title = '文件列表'
+    title = '文件列表',
+    noBullets = false,
+    imageAsLink = false
   } = options
 
   let content = ''
@@ -118,18 +121,18 @@ export const generateMarkdownContent = (files, options = {}) => {
     Object.entries(groupedFiles).forEach(([type, files]) => {
       content += `## ${getTypeDisplayName(type)}\n\n`
       files.forEach(file => {
-        const link = generateMarkdownLink(file)
+        const link = file.markdownLink || generateMarkdownLink(file, { imageAsLink })
         const sizeInfo = includeFileSize ? ` (${formatFileSize(file.size)})` : ''
-        content += `- ${link}${sizeInfo}\n`
+        content += `${noBullets ? '' : '- '}${link}${sizeInfo}\n`
       })
       content += '\n'
     })
   } else {
     // 不分组，直接列出
     files.forEach(file => {
-      const link = generateMarkdownLink(file)
+      const link = file.markdownLink || generateMarkdownLink(file, { imageAsLink })
       const sizeInfo = includeFileSize ? ` (${formatFileSize(file.size)})` : ''
-      content += `- ${link}${sizeInfo}\n`
+      content += `${noBullets ? '' : '- '}${link}${sizeInfo}\n`
     })
     content += '\n'
   }
