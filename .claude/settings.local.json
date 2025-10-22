@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm install)",
+      "Bash(npm install:*)",
+      "Bash(npm run dev)",
+      "Bash(npm uninstall:*)",
+      "Bash(python:*)",
+      "Bash(pip install:*)",
+      "mcp__deepwiki__ask_question",
+      "Bash(curl:*)",
+      "mcp__reference-servers__sequentialthinking",
+      "WebFetch(domain:stackoverflow.com)",
+      "WebFetch(domain:docs.min.io)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}

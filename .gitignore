@@ -1,0 +1,67 @@
+# 依赖目录
+node_modules/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# 构建输出
+dist/
+build/
+*.egg-info/
+.eggs/
+
+# 环境变量和配置
+.env
+.env.local
+.env.*.local
+*.local
+
+# IDE 和编辑器
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# 日志文件
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# 测试覆盖率
+coverage/
+*.coverage
+.nyc_output/
+
+# 临时文件
+*.tmp
+*.temp
+.cache/
+
+# 系统文件
+Thumbs.db
+desktop.ini
+
+# Python 虚拟环境
+venv/
+env/
+ENV/
+.venv
+
+# 打包文件
+*.zip
+*.tar.gz
+*.rar
+
+# 敏感信息（如果有）
+config.local.json
+secrets.json
+
+# 调试文件
+debug.txt
+real-test.txt
