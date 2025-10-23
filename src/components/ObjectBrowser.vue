@@ -8,6 +8,7 @@
         <el-button size="small" @click="invertSelection" :disabled="!filteredObjects.length">反选</el-button>
         <el-button size="small" @click="clearSelection" :disabled="!selectedCount">清空选择</el-button>
         <el-button size="small" type="danger" @click="batchDelete" :disabled="!selectedCount">批量删除</el-button>
+        <el-button size="small" type="primary" @click="openMarkdown" :disabled="!selectedCount">生成Markdown</el-button>
       </div>
     </div>
     <el-table
@@ -48,13 +49,24 @@
         <img v-if="previewUrl" :src="previewUrl" :alt="previewKey" style="max-width: 100%; max-height: 70vh;" />
       </div>
     </el-dialog>
+
+    <el-dialog v-model="mdVisible" title="Markdown 预览" width="60%" :append-to-body="true">
+      <div class="md-preview">
+        <el-input type="textarea" :rows="10" v-model="mdText" readonly />
+        <div style="margin-top:10px; display:flex; gap:8px; justify-content:flex-end;">
+          <el-button @click="copyMd">复制</el-button>
+          <el-button type="primary" @click="mdVisible=false">关闭</el-button>
+        </div>
+      </div>
+    </el-dialog>
   </div>
   </template>
 
 <script setup>
 import { ref, onMounted, computed, watch, onBeforeUnmount } from 'vue'
 import { useConfigStore } from '../stores/configStore'
-import { listObjects, getObjectUrl, moveObject, deleteFile, deleteFiles } from '../utils/minio'
+import { listObjects, getObjectUrl, moveObject, deleteFile, deleteFiles, getObjectMeta } from '../utils/minio'
+import { copyToClipboard } from '../utils/format'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 const configStore = useConfigStore()
@@ -72,6 +84,35 @@ const previewKey = ref('')
 const tableRef = ref(null)
 const selectedRows = ref([])
 const selectedCount = computed(() => selectedRows.value.length)
+const mdVisible = ref(false)
+const mdText = ref('')
+const metaCache = ref({}) // key -> { originalName }
+
+const extractKeyFromUrl = (url, bucketName) => {
+  try {
+    const u = new URL(url)
+    const parts = u.pathname.split('/')
+    const i = parts.findIndex(p => p === bucketName)
+    if (i !== -1 && i < parts.length - 1) {
+      return parts.slice(i + 1).join('/').replace(/^\//, '')
+    }
+  } catch {}
+  return null
+}
+
+const historyNameMap = computed(() => {
+  const map = {}
+  const s = server.value
+  if (!s) return map
+  const hist = configStore.uploadHistory || []
+  hist.forEach(rec => {
+    ;(rec.files || []).forEach(f => {
+      const k = extractKeyFromUrl(f.url, s.bucket)
+      if (k) map[k] = f.originalName || ''
+    })
+  })
+  return map
+})
 
 const isImage = (key) => {
   const lower = key.toLowerCase()
@@ -87,6 +128,20 @@ const ensureThumb = async (key) => {
   } catch (e) {
     // 忽略缩略图失败
   }
+}
+
+const ensureMeta = async (key) => {
+  if (metaCache.value[key]) return metaCache.value[key]
+  try {
+    const meta = await getObjectMeta(server.value, key)
+    const m = (meta && meta.userMetadata) || {}
+    // 兼容多种写法
+    const orig = m['x-amz-meta-original-name'] || m['original-name'] || m['original_name'] || ''
+    metaCache.value[key] = { originalName: orig }
+  } catch (e) {
+    metaCache.value[key] = { originalName: '' }
+  }
+  return metaCache.value[key]
 }
 
 const load = async () => {
@@ -215,6 +270,40 @@ const batchDelete = async () => {
   } catch (e) {
     if (e !== 'cancel') ElMessage.error('批量删除失败: ' + (e.message || e))
   }
+}
+
+// Markdown 生成
+const buildDirectUrl = (key) => {
+  const s = server.value
+  if (!s) return ''
+  const base = (s.endpoint || '').replace(/\/$/, '')
+  const path = [s.bucket, ...key.split('/')].map(encodeURIComponent).join('/')
+  return `${base}/${path}`
+}
+const nameFromKey = (key) => {
+  const file = (key || '').split('/').pop() || ''
+  const idx = file.lastIndexOf('.')
+  return idx > 0 ? file.slice(0, idx) : file
+}
+const openMarkdown = async () => {
+  const rows = selectedRows.value || []
+  // 并发获取元数据
+  await Promise.all(rows.map(r => ensureMeta(r.key)))
+  const lines = rows.map(r => {
+    const url = buildDirectUrl(r.key)
+    const cached = metaCache.value[r.key]
+    const hist = historyNameMap.value[r.key]
+    const baseName = hist && typeof hist === 'string' && hist.trim() ? hist : ((cached && cached.originalName) || '')
+    const title = (baseName || nameFromKey(r.key)).replace(/\.[^/.]+$/, '')
+    return isImage(r.key) ? `![${title}](${url})` : `[${title}](${url})`
+  })
+  mdText.value = lines.join('\n')
+  mdVisible.value = true
+}
+const copyMd = async () => {
+  const res = await copyToClipboard(mdText.value || '')
+  if (res.success) ElMessage.success('已复制')
+  else ElMessage.error(res.message || '复制失败')
 }
 </script>
 

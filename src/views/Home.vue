@@ -38,19 +38,7 @@
       </el-col>
     </el-row>
 
-    <!-- 底部：Markdown输出 -->
-    <el-row style="margin-top: 20px;">
-      <el-col :span="24">
-        <el-card>
-          <template #header>
-            <div class="card-header">
-              <span>Markdown格式输出</span>
-            </div>
-          </template>
-          <MarkdownOutput />
-        </el-card>
-      </el-col>
-    </el-row>
+    
 
     <!-- 对象浏览：单独一行 -->
     <el-row style="margin-top: 20px;">
@@ -74,7 +62,6 @@
 import ServerConfig from '../components/ServerConfig.vue'
 import FileUpload from '../components/FileUpload.vue'
 import LinkResult from '../components/LinkResult.vue'
-import MarkdownOutput from '../components/MarkdownOutput.vue'
 import ObjectBrowser from '../components/ObjectBrowser.vue'
 </script>
 

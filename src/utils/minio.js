@@ -102,12 +102,22 @@ export const uploadFileToMinio = async (file, serverConfig, onProgress) => {
       }
 
       // 监听完成事件
-      xhr.addEventListener('load', () => {
+      xhr.addEventListener('load', async () => {
         if (xhr.status >= 200 && xhr.status < 300) {
           console.log('文件上传成功!')
 
           // 获取ETag
           const etag = xhr.getResponseHeader('ETag')?.replace(/"/g, '') || 'unknown'
+
+          // 尝试写入原始文件名到对象元数据，便于后续Markdown名称使用
+          try {
+            await updateObjectMeta(serverConfig, objectName, {
+              contentType: file.type || 'application/octet-stream',
+              userMetadata: { 'x-amz-meta-original-name': file.name }
+            })
+          } catch (e) {
+            console.warn('更新对象元数据失败（忽略）:', e?.message || e)
+          }
 
           resolve({
             success: true,
