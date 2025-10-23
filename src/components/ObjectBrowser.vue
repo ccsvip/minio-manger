@@ -151,38 +151,72 @@ const extractVideoThumbnail = async (videoUrl) => {
   return new Promise((resolve) => {
     const video = document.createElement('video')
     video.crossOrigin = 'anonymous'
+    video.preload = 'metadata'
     video.src = videoUrl
-    video.currentTime = 1
+    
+    let resolved = false
+    const cleanup = () => {
+      video.removeEventListener('loadedmetadata', onLoadedMetadata)
+      video.removeEventListener('seeked', onSeeked)
+      video.removeEventListener('error', onError)
+    }
+    
+    const onError = () => {
+      if (!resolved) {
+        resolved = true
+        cleanup()
+        resolve(null)
+      }
+    }
     
     const onLoadedMetadata = () => {
+      try {
+        // 获取视频总时长，在25%处截图（避免黑帧和过度压缩）
+        const seekTime = Math.max(0.5, video.duration * 0.25)
+        video.currentTime = seekTime
+      } catch (e) {
+        if (!resolved) {
+          resolved = true
+          cleanup()
+          resolve(null)
+        }
+      }
+    }
+    
+    const onSeeked = () => {
+      if (resolved) return
       try {
         const canvas = document.createElement('canvas')
         canvas.width = video.videoWidth || 200
         canvas.height = video.videoHeight || 120
         const ctx = canvas.getContext('2d')
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-        resolve(canvas.toDataURL('image/jpeg', 0.7))
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.8)
+        if (!resolved) {
+          resolved = true
+          cleanup()
+          resolve(dataUrl)
+        }
       } catch (e) {
-        resolve(null)
-      } finally {
-        video.removeEventListener('loadedmetadata', onLoadedMetadata)
-        video.removeEventListener('error', onError)
+        if (!resolved) {
+          resolved = true
+          cleanup()
+          resolve(null)
+        }
       }
     }
     
-    const onError = () => {
-      resolve(null)
-      video.removeEventListener('loadedmetadata', onLoadedMetadata)
-      video.removeEventListener('error', onError)
-    }
-    
     video.addEventListener('loadedmetadata', onLoadedMetadata)
+    video.addEventListener('seeked', onSeeked)
     video.addEventListener('error', onError)
+    
     setTimeout(() => {
-      video.removeEventListener('loadedmetadata', onLoadedMetadata)
-      video.removeEventListener('error', onError)
-      resolve(null)
-    }, 10000)
+      if (!resolved) {
+        resolved = true
+        cleanup()
+        resolve(null)
+      }
+    }, 15000)
   })
 }
 
