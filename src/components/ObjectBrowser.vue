@@ -50,9 +50,13 @@
       </el-table-column>
     </el-table>
 
-    <el-dialog v-model="previewVisible" title="图片预览" width="60%" :append-to-body="true">
-      <div class="image-preview">
-        <img v-if="previewUrl" :src="previewUrl" :alt="previewKey" style="max-width: 100%; max-height: 70vh;" />
+    <el-dialog v-model="previewVisible" :title="isVideoPreview ? '视频预览' : '图片预览'" width="60%" :append-to-body="true">
+      <div class="media-preview">
+        <img v-if="!isVideoPreview && previewUrl" :src="previewUrl" :alt="previewKey" style="max-width: 100%; max-height: 70vh;" />
+        <video v-else-if="isVideoPreview && previewUrl" controls style="max-width: 100%; max-height: 70vh;">
+          <source :src="previewUrl" />
+          您的浏览器不支持视频播放
+        </video>
       </div>
     </el-dialog>
 
@@ -95,6 +99,7 @@ const thumbs = ref({})
 const previewVisible = ref(false)
 const previewUrl = ref('')
 const previewKey = ref('')
+const isVideoPreview = ref(false)
 const tableRef = ref(null)
 const selectedRows = ref([])
 const selectedCount = computed(() => selectedRows.value.length)
@@ -131,6 +136,11 @@ const historyNameMap = computed(() => {
 const isImage = (key) => {
   const lower = key.toLowerCase()
   return ['.png','.jpg','.jpeg','.gif','.webp','.bmp','.svg'].some(ext => lower.endsWith(ext))
+}
+
+const isVideo = (key) => {
+  const lower = key.toLowerCase()
+  return ['.mp4','.webm','.ogg','.mov','.mkv','.flv','.avi','.wmv','.m3u8'].some(ext => lower.endsWith(ext))
 }
 
 const ensureThumb = async (key) => {
@@ -189,11 +199,23 @@ const load = async () => {
 
 const openPreview = async (row) => {
   try {
-    await ensureThumb(row.key)
     previewKey.value = row.key
-    previewUrl.value = thumbs.value[row.key] || ''
-    if (!previewUrl.value) {
+    isVideoPreview.value = isVideo(row.key)
+    
+    if (isVideoPreview.value) {
+      // 视频直接获取URL
       previewUrl.value = await getObjectUrl(server.value, row.key, { disposition: 'inline', expiresSec: 300 })
+    } else if (isImage(row.key)) {
+      // 图片优先使用缓存缩略图
+      await ensureThumb(row.key)
+      previewUrl.value = thumbs.value[row.key] || ''
+      if (!previewUrl.value) {
+        previewUrl.value = await getObjectUrl(server.value, row.key, { disposition: 'inline', expiresSec: 300 })
+      }
+    } else {
+      // 其他类型无法预览
+      ElMessage.warning('不支持此文件类型的预览')
+      return
     }
     previewVisible.value = true
   } catch (e) {
@@ -360,5 +382,6 @@ const copyMd = async () => {
 .thumb-cell { width: 200px; height: 120px; display:flex; align-items:center; justify-content:center; background: #fff; border: 1px solid #eee; border-radius: 4px; }
 .thumb { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; cursor: zoom-in; display:block; }
 .thumb.placeholder { width: 100%; height: 100%; border: 0; color:#aaa; display:flex; align-items:center; justify-content:center; font-size:12px; background: transparent; }
-.image-preview { display:flex; align-items:center; justify-content:center; min-height: 60vh; }
+.media-preview { display:flex; align-items:center; justify-content:center; min-height: 60vh; background: #f5f5f5; }
+.media-preview img, .media-preview video { max-width: 100%; max-height: 70vh; }
 </style>
