@@ -414,7 +414,12 @@ def get_object_meta(bucket):
         if not key:
             return jsonify({'error': '缺少参数 key'}), 400
         client = _build_sdk_client_from_payload(data)
-        stat = client.stat_object(bucket, key, version_id=version_id)
+        try:
+            stat = client.stat_object(bucket, key, version_id=version_id)
+        except Exception as se:
+            code = getattr(se, 'code', '')
+            status = 404 if code in ('NoSuchKey', 'NoSuchVersion', 'NoSuchObject') else 500
+            return jsonify({'success': False, 'message': str(se), 'code': code}), status
         meta = {
             'key': key,
             'size': getattr(stat, 'size', 0),
@@ -480,9 +485,19 @@ def update_object_meta(bucket):
         if not key:
             return jsonify({'error': '缺少参数 key'}), 400
         client = _build_sdk_client_from_payload(data)
-        metadata = user_meta.copy()
+        # 规范化元数据键：自定义键统一加 x-amz-meta- 前缀；保留 Content-Type
+        metadata: Dict[str, str] = {}
+        for k, v in (user_meta or {}).items():
+            if v is None:
+                continue
+            vs = str(v)
+            lk = str(k).lower()
+            if lk.startswith('x-amz-meta-'):
+                metadata[k] = vs
+            else:
+                metadata[f'x-amz-meta-{k}'] = vs
         if content_type:
-            metadata['content-type'] = content_type
+            metadata['Content-Type'] = content_type
         # 通过自拷贝替换元数据
         client.copy_object(bucket, key, CopySource(bucket, key), metadata=metadata, metadata_directive='REPLACE')
         return jsonify({'success': True})

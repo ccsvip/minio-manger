@@ -162,7 +162,8 @@ const ensureMeta = async (key) => {
     }
     metaCache.value[key] = { originalName: orig }
   } catch (e) {
-    metaCache.value[key] = { originalName: '' }
+    // 获取失败时不覆盖已有值，避免名称回退
+    return metaCache.value[key] || null
   }
   return metaCache.value[key]
 }
@@ -176,9 +177,7 @@ const load = async () => {
     // 预取图片缩略图
     const imgKeys = objects.value.map(o => o.key).filter(isImage)
     await Promise.all(imgKeys.map(k => ensureThumb(k)))
-    // 预取元数据以获取原始文件名（对当前页全部对象）
-    const someKeys = objects.value.map(o => o.key)
-    await Promise.all(someKeys.map(k => ensureMeta(k)))
+    // 不再预取元数据，避免额外请求与服务端压力；显示名优先用历史或key
     // 清空已选，避免脏选择
     clearSelection()
   } catch (e) {
@@ -274,15 +273,7 @@ const scheduleLoad = debounce(() => load())
 watch(() => server.value && `${server.value.endpoint}|${server.value.bucket}`,
   () => scheduleLoad())
 
-// 3) 上传历史变化时（上传成功后自动刷新列表）
-configStore.$subscribe((mutation) => {
-  if (mutation.events?.key === 'uploadHistory') scheduleLoad()
-})
-
-// 4) 页面重新获得焦点时刷新
-const onFocus = () => scheduleLoad()
-window.addEventListener('focus', onFocus)
-onBeforeUnmount(() => window.removeEventListener('focus', onFocus))
+// 3/4) 去除空闲状态自动刷新，仅保留上传触发刷新
 
 // 5) 外部事件触发刷新（上传成功后主动广播）
 const onExternalRefresh = () => scheduleLoad()

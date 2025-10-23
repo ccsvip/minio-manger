@@ -113,8 +113,8 @@ export const uploadFileToMinio = async (file, serverConfig, onProgress) => {
           try {
             await updateObjectMeta(serverConfig, objectName, {
               contentType: file.type || 'application/octet-stream',
-              // 这里使用用户元数据键：original-name（无需包含 x-amz-meta 前缀）
-              userMetadata: { 'original-name': file.name }
+              // 使用标准前缀键，后端会规范化，确保元数据可读
+              userMetadata: { 'x-amz-meta-original-name': file.name }
             })
           } catch (e) {
             console.warn('更新对象元数据失败（忽略）:', e?.message || e)

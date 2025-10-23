@@ -1,6 +1,6 @@
 <template>
   <div class="home">
-    <el-row :gutter="20">
+    <el-row :gutter="20" type="flex" align="top" class="top-row">
       <!-- 左侧：服务器配置 -->
       <el-col :span="8">
         <el-card>
@@ -77,4 +77,6 @@ import ObjectBrowser from '../components/ObjectBrowser.vue'
   align-items: center;
   font-weight: bold;
 }
+.top-row :deep(.el-col) { display: flex; }
+.top-row :deep(.el-card) { width: 100%; margin-top: 0; }
 </style>
