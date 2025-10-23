@@ -22,7 +22,7 @@
       @selection-change="onSelectionChange"
     >
       <el-table-column type="selection" width="48" />
-      <el-table-column label="缩略图" width="110">
+      <el-table-column label="缩略图" width="140">
         <template #default="{row}">
           <div class="thumb-cell">
             <img v-if="isImage(row.key) && thumbs[row.key]" :src="thumbs[row.key]" class="thumb" @click="openPreview(row)"/>
@@ -30,7 +30,11 @@
           </div>
         </template>
       </el-table-column>
-      <el-table-column prop="key" label="对象" min-width="280"/>
+      <el-table-column label="对象" min-width="280">
+        <template #default="{row}">
+          <span>{{ displayName(row.key) }}</span>
+        </template>
+      </el-table-column>
       <el-table-column prop="size" label="大小" width="100">
         <template #default="{row}">{{ formatSize(row.size) }}</template>
       </el-table-column>
@@ -135,8 +139,17 @@ const ensureMeta = async (key) => {
   try {
     const meta = await getObjectMeta(server.value, key)
     const m = (meta && meta.userMetadata) || {}
-    // 兼容多种写法
-    const orig = m['x-amz-meta-original-name'] || m['original-name'] || m['original_name'] || ''
+    // 兼容多种写法与前缀，优先匹配 original-name
+    let orig = ''
+    if (m) {
+      for (const [k, v] of Object.entries(m)) {
+        const lk = String(k).toLowerCase()
+        if (lk.endsWith('original-name') || lk.endsWith('original_name') || lk.endsWith('originalname')) { orig = v; break }
+        if (!orig && lk.includes('original') && typeof v === 'string') { orig = v }
+      }
+      // 直接查常见键
+      orig = orig || m['x-amz-meta-original-name'] || m['original-name'] || m['original_name'] || ''
+    }
     metaCache.value[key] = { originalName: orig }
   } catch (e) {
     metaCache.value[key] = { originalName: '' }
@@ -153,6 +166,9 @@ const load = async () => {
     // 预取图片缩略图
     const imgKeys = objects.value.map(o => o.key).filter(isImage)
     await Promise.all(imgKeys.map(k => ensureThumb(k)))
+    // 预取元数据以获取原始文件名（对当前页全部对象）
+    const someKeys = objects.value.map(o => o.key)
+    await Promise.all(someKeys.map(k => ensureMeta(k)))
     // 清空已选，避免脏选择
     clearSelection()
   } catch (e) {
@@ -290,6 +306,13 @@ const nameFromKey = (key) => {
   const idx = file.lastIndexOf('.')
   return idx > 0 ? file.slice(0, idx) : file
 }
+const displayName = (key) => {
+  const hist = historyNameMap.value[key]
+  if (hist && typeof hist === 'string' && hist.trim()) return hist.replace(/\.[^/.]+$/, '')
+  const cached = metaCache.value[key]
+  if (cached && cached.originalName) return cached.originalName.replace(/\.[^/.]+$/, '')
+  return nameFromKey(key)
+}
 const openMarkdown = async () => {
   const rows = selectedRows.value || []
   // 并发获取元数据
@@ -318,7 +341,7 @@ const copyMd = async () => {
 .prefix-input { max-width: 320px; }
 .toolbar-right { display:flex; gap:8px; margin-left:auto; flex-wrap: wrap; }
 .thumb-cell { display:flex; align-items:center; justify-content:center; }
-.thumb { width: 80px; height: 60px; object-fit: cover; border: 1px solid #eee; border-radius: 4px; cursor: zoom-in; }
-.thumb.placeholder { width: 80px; height: 60px; border: 1px dashed #ddd; color:#aaa; display:flex; align-items:center; justify-content:center; font-size:12px; }
+.thumb { width: 100px; height: 75px; object-fit: contain; background: #fff; border: 1px solid #eee; border-radius: 4px; cursor: zoom-in; display:block; }
+.thumb.placeholder { width: 100px; height: 75px; border: 1px dashed #ddd; color:#aaa; display:flex; align-items:center; justify-content:center; font-size:12px; }
 .image-preview { display:flex; align-items:center; justify-content:center; min-height: 60vh; }
 </style>
