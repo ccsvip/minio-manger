@@ -38,7 +38,9 @@
       <el-table-column prop="size" label="大小" width="100">
         <template #default="{row}">{{ formatSize(row.size) }}</template>
       </el-table-column>
-      <el-table-column prop="lastModified" label="更新时间" width="260"/>
+      <el-table-column label="更新时间" width="260">
+        <template #default="{row}">{{ formatBeijing(row.lastModified) }}</template>
+      </el-table-column>
       <el-table-column label="操作" width="260">
         <template #default="{row}">
           <el-button size="small" @click="openPreview(row)">预览</el-button>
@@ -238,6 +240,23 @@ const formatSize = (n) => {
   if (n >= MB) return (n/MB).toFixed(2) + ' MB'
   if (n >= KB) return (n/KB).toFixed(2) + ' KB'
   return n + ' B'
+}
+
+const formatBeijing = (ts) => {
+  if (!ts) return '-'
+  const d0 = new Date(ts)
+  if (isNaN(d0.getTime())) return '-'
+  const msUTC = d0.getTime() + d0.getTimezoneOffset() * 60000
+  const msBJ = msUTC + 8 * 3600000
+  const d = new Date(msBJ)
+  const pad = (n) => String(n).padStart(2, '0')
+  const Y = d.getUTCFullYear()
+  const M = pad(d.getUTCMonth() + 1)
+  const D = pad(d.getUTCDate())
+  const h = pad(d.getUTCHours())
+  const m = pad(d.getUTCMinutes())
+  const s = pad(d.getUTCSeconds())
+  return `${Y}-${M}-${D} ${h}:${m}:${s}`
 }
 
 onMounted(load)
