@@ -15,7 +15,7 @@ import hmac
 import urllib.parse
 import base64
 from dataclasses import dataclass
-from typing import Optional, Tuple
+from typing import Optional, Tuple, List, Dict
 from urllib.parse import urlparse, quote
 
 app = Flask(__name__)
@@ -43,7 +43,9 @@ config = MinioConfig(
 
 # 尝试导入MinIO SDK，如果失败则使用自定义实现
 try:
-    from minio import Minio
+    from minio import Minio as MinioSDK
+    from minio.commonconfig import CopySource
+    from minio.error import S3Error
     from datetime import timedelta
     MINIO_SDK_AVAILABLE = True
     print("MinIO SDK已加载，使用官方实现")
@@ -132,7 +134,7 @@ class MinIOClient:
         if MINIO_SDK_AVAILABLE:
             # 使用官方SDK生成预签名URL
             try:
-                client = Minio(
+                client = MinioSDK(
                     endpoint=f"{self.config.endpoint}:{self.config.port}",
                     access_key=self.config.access_key,
                     secret_key=self.config.secret_key,
@@ -212,6 +214,41 @@ def _build_client_from_payload(payload: dict) -> MinIOClient:
         region=region
     )
     return MinIOClient(cfg)
+
+def _build_sdk_client_from_payload(payload: Optional[dict] = None):
+    """根据请求载荷或默认配置构建 MinIO SDK 客户端"""
+    if not MINIO_SDK_AVAILABLE:
+        raise RuntimeError('MinIO SDK 不可用')
+
+    if payload:
+        endpoint = payload.get('endpoint') or payload.get('endPoint')
+        access_key = payload.get('accessKey') or config.access_key
+        secret_key = payload.get('secretKey') or config.secret_key
+        region = payload.get('region') or config.region
+        host, port, use_ssl = _parse_endpoint(endpoint) if endpoint else (config.endpoint, config.port, config.use_ssl)
+        return MinioSDK(
+            endpoint=f"{host}:{port}",
+            access_key=access_key,
+            secret_key=secret_key,
+            secure=use_ssl,
+            region=region
+        )
+    return MinioSDK(
+        endpoint=f"{config.endpoint}:{config.port}",
+        access_key=config.access_key,
+        secret_key=config.secret_key,
+        secure=config.use_ssl,
+        region=config.region
+    )
+
+# 回收站配置
+RECYCLE_BIN_ENABLED = os.getenv('RECYCLE_BIN_ENABLED', 'true').lower() == 'true'
+RECYCLE_BIN_PREFIX = os.getenv('RECYCLE_BIN_PREFIX', 'recycle-bin')
+
+def _payload():
+    if request.method in ('POST', 'PATCH', 'DELETE'):
+        return request.get_json(silent=True) or {}
+    return request.args.to_dict() if request.args else {}
 
 # 默认客户端（使用环境变量/默认值）
 minio_client = MinIOClient(config)
@@ -336,6 +373,267 @@ def check_object(bucket_and_object):
             'message': str(e)
         }), 500
 
+# 对象列表
+@app.route('/objects/<bucket>', methods=['GET', 'POST'])
+def list_objects(bucket):
+    try:
+        if not MINIO_SDK_AVAILABLE:
+            return jsonify({'success': False, 'message': 'MinIO SDK未安装，无法列举对象'}), 500
+        data = _payload()
+        prefix = data.get('prefix') or ''
+        limit = int(data.get('maxKeys', 100))
+        start_after = data.get('startAfter') or None
+        recursive = str(data.get('recursive', 'true')).lower() == 'true'
+
+        client = _build_sdk_client_from_payload(data)
+        objs_iter = client.list_objects(bucket, prefix=prefix or None, recursive=recursive, start_after=start_after)
+        objects = []
+        for obj in objs_iter:
+            if len(objects) >= limit:
+                break
+            objects.append({
+                'key': obj.object_name,
+                'size': getattr(obj, 'size', 0),
+                'etag': getattr(obj, 'etag', ''),
+                'lastModified': getattr(obj, 'last_modified', None).isoformat() if getattr(obj, 'last_modified', None) else None
+            })
+
+        return jsonify({'success': True, 'objects': objects, 'isTruncated': False})
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)}), 500
+
+# 获取对象元数据
+@app.route('/objects/<bucket>/meta', methods=['GET', 'POST'])
+def get_object_meta(bucket):
+    try:
+        if not MINIO_SDK_AVAILABLE:
+            return jsonify({'success': False, 'message': 'MinIO SDK未安装，无法获取元数据'}), 500
+        data = _payload()
+        key = data.get('key')
+        version_id = data.get('versionId')
+        if not key:
+            return jsonify({'error': '缺少参数 key'}), 400
+        client = _build_sdk_client_from_payload(data)
+        stat = client.stat_object(bucket, key, version_id=version_id)
+        meta = {
+            'key': key,
+            'size': getattr(stat, 'size', 0),
+            'etag': getattr(stat, 'etag', ''),
+            'lastModified': getattr(stat, 'last_modified', None).isoformat() if getattr(stat, 'last_modified', None) else None,
+            'contentType': getattr(stat, 'content_type', None),
+            'userMetadata': getattr(stat, 'metadata', {})
+        }
+        return jsonify({'success': True, 'meta': meta})
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)}), 500
+
+# 生成对象读取预签名URL
+@app.route('/objects/<bucket>/url', methods=['GET', 'POST'])
+def get_object_url(bucket):
+    try:
+        if not MINIO_SDK_AVAILABLE:
+            return jsonify({'success': False, 'message': 'MinIO SDK未安装，无法生成URL'}), 500
+        data = _payload()
+        key = data.get('key')
+        version_id = data.get('versionId')
+        disposition = data.get('disposition', 'inline')
+        expires = int(data.get('expires') or data.get('expiresSec') or 300)
+        if not key:
+            return jsonify({'error': '缺少参数 key'}), 400
+        client = _build_sdk_client_from_payload(data)
+        headers = {'response-content-disposition': f"{disposition}; filename*=UTF-8''{urllib.parse.quote(key)}"}
+        url = client.presigned_get_object(bucket, key, expires=timedelta(seconds=expires), response_headers=headers, version_id=version_id)
+        return jsonify({'success': True, 'url': url})
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)}), 500
+
+# 移动/重命名
+@app.route('/objects/<bucket>/move', methods=['POST'])
+def move_object(bucket):
+    try:
+        if not MINIO_SDK_AVAILABLE:
+            return jsonify({'success': False, 'message': 'MinIO SDK未安装，无法移动对象'}), 500
+        data = _payload()
+        src_bucket = data.get('srcBucket') or bucket
+        src_key = data.get('srcKey')
+        dst_key = data.get('dstKey')
+        version_id = data.get('versionId')
+        if not src_key or not dst_key:
+            return jsonify({'error': '缺少参数 srcKey 或 dstKey'}), 400
+        client = _build_sdk_client_from_payload(data)
+        client.copy_object(bucket, dst_key, CopySource(src_bucket, src_key, version_id=version_id))
+        client.remove_object(src_bucket, src_key, version_id=version_id)
+        return jsonify({'success': True, 'newKey': dst_key})
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)}), 500
+
+# 更新元数据（覆盖）
+@app.route('/objects/<bucket>/meta', methods=['PATCH'])
+def update_object_meta(bucket):
+    try:
+        if not MINIO_SDK_AVAILABLE:
+            return jsonify({'success': False, 'message': 'MinIO SDK未安装，无法更新元数据'}), 500
+        data = _payload()
+        key = data.get('key')
+        content_type = data.get('contentType')
+        user_meta: Dict[str, str] = data.get('userMetadata') or {}
+        if not key:
+            return jsonify({'error': '缺少参数 key'}), 400
+        client = _build_sdk_client_from_payload(data)
+        metadata = user_meta.copy()
+        if content_type:
+            metadata['content-type'] = content_type
+        # 通过自拷贝替换元数据
+        client.copy_object(bucket, key, CopySource(bucket, key), metadata=metadata, metadata_directive='REPLACE')
+        return jsonify({'success': True})
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)}), 500
+
+def _make_recycle_key(original_key: str) -> str:
+    ts = datetime.utcnow().strftime('%Y%m%dT%H%M%SZ')
+    base = original_key.strip('/')
+    return f"{RECYCLE_BIN_PREFIX}/{ts}/{base}"
+
+def _soft_delete(client, bucket: str, key: str) -> None:
+    recycle_key = _make_recycle_key(key)
+    metadata = {
+        'original-key': key,
+        'deleted-at': datetime.utcnow().isoformat() + 'Z'
+    }
+    client.copy_object(bucket, recycle_key, CopySource(bucket, key), metadata=metadata, metadata_directive='REPLACE')
+    client.remove_object(bucket, key)
+
+# 删除对象（支持软删除）
+@app.route('/objects/<bucket>', methods=['DELETE'])
+def delete_objects(bucket):
+    try:
+        if not MINIO_SDK_AVAILABLE:
+            return jsonify({'success': False, 'message': 'MinIO SDK未安装，无法删除对象'}), 500
+        data = _payload()
+        items: List[Dict[str, str]] = data.get('keys') or []
+        permanent = str(data.get('permanent', request.args.get('permanent', 'false'))).lower() == 'true'
+        if not items:
+            return jsonify({'error': '缺少参数 keys'}), 400
+        client = _build_sdk_client_from_payload(data)
+        deleted, errors = [], []
+        for it in items:
+            key = it.get('key')
+            version_id = it.get('versionId')
+            if not key:
+                continue
+            try:
+                if permanent or not RECYCLE_BIN_ENABLED:
+                    client.remove_object(bucket, key, version_id=version_id)
+                else:
+                    _soft_delete(client, bucket, key)
+                deleted.append({'key': key, 'versionId': version_id})
+            except Exception as e:
+                errors.append({'key': key, 'versionId': version_id, 'message': str(e)})
+        return jsonify({'success': True, 'deleted': deleted, 'errors': errors})
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)}), 500
+
+# 列举版本
+@app.route('/objects/<bucket>/versions', methods=['GET', 'POST'])
+def list_object_versions(bucket):
+    try:
+        if not MINIO_SDK_AVAILABLE:
+            return jsonify({'success': False, 'message': 'MinIO SDK未安装，无法列举版本'}), 500
+        data = _payload()
+        prefix = data.get('prefix') or ''
+        limit = int(data.get('maxKeys', 100))
+        client = _build_sdk_client_from_payload(data)
+        objs_iter = client.list_objects(bucket, prefix=prefix or None, recursive=True, include_version=True)
+        versions = []
+        for obj in objs_iter:
+            if len(versions) >= limit:
+                break
+            versions.append({
+                'key': obj.object_name,
+                'versionId': getattr(obj, 'version_id', None),
+                'isLatest': getattr(obj, 'is_latest', False),
+                'lastModified': getattr(obj, 'last_modified', None).isoformat() if getattr(obj, 'last_modified', None) else None,
+                'size': getattr(obj, 'size', 0)
+            })
+        return jsonify({'success': True, 'versions': versions, 'isTruncated': False})
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)}), 500
+
+# 回收站：列举
+@app.route('/recycle/<bucket>', methods=['GET', 'POST'])
+def list_recycle(bucket):
+    try:
+        if not MINIO_SDK_AVAILABLE:
+            return jsonify({'success': False, 'message': 'MinIO SDK未安装，无法列举回收站'}), 500
+        if not RECYCLE_BIN_ENABLED:
+            return jsonify({'success': False, 'message': '回收站未启用'}), 400
+        data = _payload()
+        prefix = data.get('prefix') or ''
+        limit = int(data.get('maxKeys', 100))
+        client = _build_sdk_client_from_payload(data)
+        objs_iter = client.list_objects(bucket, prefix=f"{RECYCLE_BIN_PREFIX}/{prefix}" if prefix else RECYCLE_BIN_PREFIX, recursive=True)
+        items = []
+        for obj in objs_iter:
+            if len(items) >= limit:
+                break
+            items.append({
+                'key': obj.object_name,
+                'size': getattr(obj, 'size', 0),
+                'etag': getattr(obj, 'etag', ''),
+                'lastModified': getattr(obj, 'last_modified', None).isoformat() if getattr(obj, 'last_modified', None) else None
+            })
+        return jsonify({'success': True, 'objects': items})
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)}), 500
+
+# 回收站：恢复
+@app.route('/recycle/<bucket>/restore', methods=['POST'])
+def restore_from_recycle(bucket):
+    try:
+        if not MINIO_SDK_AVAILABLE:
+            return jsonify({'success': False, 'message': 'MinIO SDK未安装，无法恢复'}), 500
+        if not RECYCLE_BIN_ENABLED:
+            return jsonify({'success': False, 'message': '回收站未启用'}), 400
+        data = _payload()
+        recycle_key = data.get('recycleKey')
+        target_key = data.get('targetKey')
+        if not recycle_key:
+            return jsonify({'error': '缺少参数 recycleKey'}), 400
+        client = _build_sdk_client_from_payload(data)
+        stat = client.stat_object(bucket, recycle_key)
+        meta = getattr(stat, 'metadata', {}) or {}
+        original_key = target_key or meta.get('x-amz-meta-original-key') or meta.get('original-key')
+        if not original_key:
+            # 回退：去掉回收站前缀恢复
+            original_key = recycle_key.split('/', 2)[-1]
+        client.copy_object(bucket, original_key, CopySource(bucket, recycle_key))
+        client.remove_object(bucket, recycle_key)
+        return jsonify({'success': True, 'restoredKey': original_key})
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)}), 500
+
+# 回收站：永久删除
+@app.route('/recycle/<bucket>', methods=['DELETE'])
+def purge_recycle(bucket):
+    try:
+        if not MINIO_SDK_AVAILABLE:
+            return jsonify({'success': False, 'message': 'MinIO SDK未安装，无法删除'}), 500
+        if not RECYCLE_BIN_ENABLED:
+            return jsonify({'success': False, 'message': '回收站未启用'}), 400
+        data = _payload()
+        items: List[str] = data.get('keys') or []
+        client = _build_sdk_client_from_payload(data)
+        deleted, errors = [], []
+        for key in items:
+            try:
+                client.remove_object(bucket, key)
+                deleted.append({'key': key})
+            except Exception as e:
+                errors.append({'key': key, 'message': str(e)})
+        return jsonify({'success': True, 'deleted': deleted, 'errors': errors})
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)}), 500
+
 @app.errorhandler(404)
 def not_found(error):
     """404错误处理"""
@@ -363,6 +661,17 @@ if __name__ == '__main__':
     print("  GET /test-connection - 测试MinIO连接")
     print("  GET /presigned-url?bucket=xxx&objectName=xxx - 生成预签名URL")
     print("  GET /check-object/bucket/objectName - 检查对象是否存在")
+    print("  GET /objects/<bucket>?prefix= - 列举对象")
+    print("  GET /objects/<bucket>/meta?key= - 获取对象元数据")
+    print("  GET /objects/<bucket>/url?key= - 对象读取URL")
+    print("  POST /objects/<bucket>/move - 移动/重命名")
+    print("  PATCH /objects/<bucket>/meta - 更新元数据")
+    print("  DELETE /objects/<bucket> - 删除(默认软删除)")
+    print("  GET /objects/<bucket>/versions - 列举版本")
+    if RECYCLE_BIN_ENABLED:
+        print("  GET /recycle/<bucket> - 回收站列表")
+        print("  POST /recycle/<bucket>/restore - 回收站恢复")
+        print("  DELETE /recycle/<bucket> - 回收站永久删除")
     print("\n按 Ctrl+C 停止服务")
 
     app.run(host='0.0.0.0', port=5000, debug=True)

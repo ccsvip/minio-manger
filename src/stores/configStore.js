@@ -36,13 +36,12 @@ export const useConfigStore = defineStore('config', () => {
         const decryptedData = decryptData(savedData)
         const parsed = JSON.parse(decryptedData)
 
-        if (parsed.servers) {
-          // 仅保留第一个服务器配置
-          const list = Array.isArray(parsed.servers) ? parsed.servers.slice(0, 1) : []
-          servers.value = list.length > 0 ? list : servers.value
+        if (parsed.servers && Array.isArray(parsed.servers)) {
+          servers.value = parsed.servers
         }
         if (parsed.selectedServerId) {
-          // 仅保留一个服务器时，将选中ID重置为第一个
+          selectedServerId.value = parsed.selectedServerId
+        } else {
           selectedServerId.value = servers.value[0]?.id || 1
         }
       }
@@ -83,6 +82,36 @@ export const useConfigStore = defineStore('config', () => {
       servers.value[serverIndex][field] = value
       saveConfig()
     }
+  }
+
+  // 新增服务器
+  const addServer = () => {
+    const nextId = (servers.value.reduce((m, s) => Math.max(m, s.id), 0) || 0) + 1
+    servers.value.push({
+      id: nextId,
+      name: `MinIO服务器${nextId}`,
+      endpoint: '',
+      bucket: '',
+      accessKey: '',
+      secretKey: ''
+    })
+    selectedServerId.value = nextId
+    saveConfig()
+  }
+
+  // 删除服务器
+  const removeServer = (serverId) => {
+    if (servers.value.length <= 1) return false
+    const idx = servers.value.findIndex(s => s.id === serverId)
+    if (idx !== -1) {
+      servers.value.splice(idx, 1)
+      if (!servers.value.find(s => s.id === selectedServerId.value)) {
+        selectedServerId.value = servers.value[0]?.id || 1
+      }
+      saveConfig()
+      return true
+    }
+    return false
   }
 
   // 选择服务器
@@ -165,6 +194,7 @@ export const useConfigStore = defineStore('config', () => {
   const exportConfig = () => {
     const config = {
       servers: servers.value,
+      selectedServerId: selectedServerId.value,
       exportTime: new Date().toISOString()
     }
     return config
@@ -174,6 +204,11 @@ export const useConfigStore = defineStore('config', () => {
   const importConfig = (config) => {
     if (config.servers && Array.isArray(config.servers)) {
       servers.value = config.servers
+      if (config.selectedServerId) {
+        selectedServerId.value = config.selectedServerId
+      } else {
+        selectedServerId.value = servers.value[0]?.id || 1
+      }
       saveConfig()
       return true
     }
@@ -188,6 +223,8 @@ export const useConfigStore = defineStore('config', () => {
     loadConfig,
     saveConfig,
     updateServer,
+    addServer,
+    removeServer,
     selectServer,
     testConnection,
     saveUploadRecord,

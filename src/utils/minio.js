@@ -260,19 +260,154 @@ export const getFileInfo = async (serverConfig, objectName) => {
 // 删除文件
 export const deleteFile = async (serverConfig, objectName) => {
   try {
-    // 注意：这里我们只是模拟删除，因为需要实现DELETE预签名URL
-    // 在生产环境中，你需要添加删除预签名URL的API端点
-    console.log(`模拟删除文件: ${objectName}`)
-    return {
-      success: true,
-      message: '文件删除成功（模拟）'
+    const resp = await fetch(
+      `${API_BASE_URL}/objects/${encodeURIComponent(serverConfig.bucket)}?permanent=false`,
+      {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          keys: [{ key: objectName }],
+          endpoint: serverConfig.endpoint,
+          accessKey: serverConfig.accessKey,
+          secretKey: serverConfig.secretKey
+        }),
+        mode: 'cors'
+      }
+    )
+    const data = await resp.json()
+    if (!resp.ok || data.success === false) {
+      throw new Error(data.message || '删除失败')
     }
+    const hasError = (data.errors || []).length > 0
+    return { success: !hasError, message: hasError ? '部分删除失败' : '文件已移入回收站' }
   } catch (error) {
-    return {
-      success: false,
-      message: error.message
-    }
+    return { success: false, message: error.message }
   }
+}
+
+// 列举对象
+export const listObjects = async (serverConfig, { prefix = '', maxKeys = 100, recursive = true, startAfter = null } = {}) => {
+  const resp = await fetch(`${API_BASE_URL}/objects/${encodeURIComponent(serverConfig.bucket)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      prefix,
+      maxKeys,
+      recursive,
+      startAfter,
+      endpoint: serverConfig.endpoint,
+      accessKey: serverConfig.accessKey,
+      secretKey: serverConfig.secretKey
+    }),
+    mode: 'cors'
+  })
+  const data = await resp.json()
+  if (!resp.ok || data.success === false) throw new Error(data.message || '列举对象失败')
+  return data
+}
+
+// 获取对象读取URL
+export const getObjectUrl = async (serverConfig, key, { disposition = 'inline', expiresSec = 300, versionId = null } = {}) => {
+  const resp = await fetch(`${API_BASE_URL}/objects/${encodeURIComponent(serverConfig.bucket)}/url`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key, disposition, expires: expiresSec, versionId, endpoint: serverConfig.endpoint, accessKey: serverConfig.accessKey, secretKey: serverConfig.secretKey }),
+    mode: 'cors'
+  })
+  const data = await resp.json()
+  if (!resp.ok || data.success === false) throw new Error(data.message || '获取URL失败')
+  return data.url
+}
+
+// 获取对象元数据
+export const getObjectMeta = async (serverConfig, key, { versionId = null } = {}) => {
+  const resp = await fetch(`${API_BASE_URL}/objects/${encodeURIComponent(serverConfig.bucket)}/meta`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key, versionId, endpoint: serverConfig.endpoint, accessKey: serverConfig.accessKey, secretKey: serverConfig.secretKey }),
+    mode: 'cors'
+  })
+  const data = await resp.json()
+  if (!resp.ok || data.success === false) throw new Error(data.message || '获取元数据失败')
+  return data.meta
+}
+
+// 移动/重命名
+export const moveObject = async (serverConfig, srcKey, dstKey, { versionId = null } = {}) => {
+  const resp = await fetch(`${API_BASE_URL}/objects/${encodeURIComponent(serverConfig.bucket)}/move`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ srcKey, dstKey, versionId, endpoint: serverConfig.endpoint, accessKey: serverConfig.accessKey, secretKey: serverConfig.secretKey }),
+    mode: 'cors'
+  })
+  const data = await resp.json()
+  if (!resp.ok || data.success === false) throw new Error(data.message || '移动失败')
+  return data
+}
+
+// 更新元数据
+export const updateObjectMeta = async (serverConfig, key, { contentType = null, userMetadata = {} } = {}) => {
+  const resp = await fetch(`${API_BASE_URL}/objects/${encodeURIComponent(serverConfig.bucket)}/meta`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key, contentType, userMetadata, endpoint: serverConfig.endpoint, accessKey: serverConfig.accessKey, secretKey: serverConfig.secretKey }),
+    mode: 'cors'
+  })
+  const data = await resp.json()
+  if (!resp.ok || data.success === false) throw new Error(data.message || '更新元数据失败')
+  return data
+}
+
+// 列举版本
+export const listVersions = async (serverConfig, { prefix = '', maxKeys = 100 } = {}) => {
+  const resp = await fetch(`${API_BASE_URL}/objects/${encodeURIComponent(serverConfig.bucket)}/versions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prefix, maxKeys, endpoint: serverConfig.endpoint, accessKey: serverConfig.accessKey, secretKey: serverConfig.secretKey }),
+    mode: 'cors'
+  })
+  const data = await resp.json()
+  if (!resp.ok || data.success === false) throw new Error(data.message || '列举版本失败')
+  return data
+}
+
+// 回收站：列表
+export const listRecycle = async (serverConfig, { prefix = '', maxKeys = 100 } = {}) => {
+  const resp = await fetch(`${API_BASE_URL}/recycle/${encodeURIComponent(serverConfig.bucket)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prefix, maxKeys, endpoint: serverConfig.endpoint, accessKey: serverConfig.accessKey, secretKey: serverConfig.secretKey }),
+    mode: 'cors'
+  })
+  const data = await resp.json()
+  if (!resp.ok || data.success === false) throw new Error(data.message || '获取回收站失败')
+  return data
+}
+
+// 回收站：恢复
+export const restoreFromRecycle = async (serverConfig, recycleKey, targetKey = null) => {
+  const resp = await fetch(`${API_BASE_URL}/recycle/${encodeURIComponent(serverConfig.bucket)}/restore`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ recycleKey, targetKey, endpoint: serverConfig.endpoint, accessKey: serverConfig.accessKey, secretKey: serverConfig.secretKey }),
+    mode: 'cors'
+  })
+  const data = await resp.json()
+  if (!resp.ok || data.success === false) throw new Error(data.message || '恢复失败')
+  return data
+}
+
+// 回收站：永久删除
+export const purgeRecycle = async (serverConfig, keys) => {
+  const resp = await fetch(`${API_BASE_URL}/recycle/${encodeURIComponent(serverConfig.bucket)}`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ keys, endpoint: serverConfig.endpoint, accessKey: serverConfig.accessKey, secretKey: serverConfig.secretKey }),
+    mode: 'cors'
+  })
+  const data = await resp.json()
+  if (!resp.ok || data.success === false) throw new Error(data.message || '永久删除失败')
+  return data
 }
 
 // 验证后端服务是否可用

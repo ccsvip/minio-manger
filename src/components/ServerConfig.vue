@@ -1,20 +1,25 @@
 <template>
   <div class="server-config">
-    <!-- 服务器选择 -->
-    <el-radio-group
-      v-if="servers.length > 1"
-      v-model="selectedServerId"
-      @change="onServerChange"
-      class="server-selector"
-    >
-      <el-radio-button
-        v-for="server in servers"
-        :key="server.id"
-        :label="server.id"
+    <!-- 服务器选择（下拉） -->
+    <div class="server-picker">
+      <el-select
+        v-model="selectedServerId"
+        @change="onServerChange"
+        class="server-select"
+        placeholder="选择服务器"
       >
-        {{ server.name }}
-      </el-radio-button>
-    </el-radio-group>
+        <el-option
+          v-for="server in servers"
+          :key="server.id"
+          :value="server.id"
+          :label="`服务器${server.endpoint || '未配置'} 桶${server.bucket || '未配置'}`"
+        />
+      </el-select>
+      <div class="server-actions">
+        <el-button size="small" @click="addServer">新增服务器</el-button>
+        <el-button size="small" type="danger" :disabled="servers.length <= 1" @click="removeCurrentServer">删除当前</el-button>
+      </div>
+    </div>
 
     <!-- 配置表单 -->
     <el-form :model="currentServer" label-width="80px" class="config-form">
@@ -156,6 +161,18 @@ const updateServer = (field, value) => {
   configStore.updateServer(selectedServerId.value, field, value)
 }
 
+const addServer = () => {
+  configStore.addServer()
+  selectedServerId.value = configStore.selectedServerId
+}
+
+const removeCurrentServer = () => {
+  const removed = configStore.removeServer(selectedServerId.value)
+  if (removed) {
+    selectedServerId.value = configStore.selectedServerId
+  }
+}
+
 const testConnection = async () => {
   if (!isConfigValid.value) {
     ElMessage.warning('请先填写完整的配置信息')
@@ -239,14 +256,9 @@ onMounted(() => {
   padding: 10px 0;
 }
 
-.server-selector {
-  margin-bottom: 20px;
-  width: 100%;
-}
-
-.server-selector .el-radio-button {
-  width: 50%;
-}
+.server-picker { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; }
+.server-select { flex: 1; }
+.server-actions { display: flex; gap: 8px; }
 
 .config-form {
   margin-bottom: 20px;
