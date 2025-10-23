@@ -242,6 +242,11 @@ const onFocus = () => scheduleLoad()
 window.addEventListener('focus', onFocus)
 onBeforeUnmount(() => window.removeEventListener('focus', onFocus))
 
+// 5) 外部事件触发刷新（上传成功后主动广播）
+const onExternalRefresh = () => scheduleLoad()
+window.addEventListener('object-browser-refresh', onExternalRefresh)
+onBeforeUnmount(() => window.removeEventListener('object-browser-refresh', onExternalRefresh))
+
 // 选择与批量操作
 const onSelectionChange = (rows) => { selectedRows.value = rows || [] }
 const clearSelection = () => { tableRef.value && tableRef.value.clearSelection() }

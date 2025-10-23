@@ -23,12 +23,12 @@
       </div>
     </el-upload>
 
-    <!-- 文件列表 -->
-    <div v-if="fileList.length > 0" class="file-list">
+    <!-- 文件列表（可隐藏，移动到右侧卡片展示） -->
+    <div v-if="showList && fileList.length > 0" class="file-list">
       <h4>待上传文件列表</h4>
 
       <div
-        v-for="(file, index) in fileList"
+        v-for="(file, index) in displayedFiles"
         :key="file.uid"
         class="file-item"
         :class="{ 'uploading': file.status === 'uploading', 'success': file.status === 'success', 'error': file.status === 'error' }"
@@ -76,12 +76,20 @@
             v-if="file.status !== 'uploading'"
             type="text"
             size="small"
-            @click="removeFile(index)"
+            @click="removeFile(file)"
             class="remove-btn"
           >
             删除
           </el-button>
         </div>
+      </div>
+
+      <div v-if="fileList.length > maxVisible && !showAll" class="more-tip">
+        还有 {{ fileList.length - maxVisible }} 个文件未显示
+        <el-button link type="primary" @click="showAll = true">展开全部</el-button>
+      </div>
+      <div v-else-if="fileList.length > maxVisible && showAll" class="more-tip">
+        <el-button link type="primary" @click="showAll = false">收起</el-button>
       </div>
     </div>
 
@@ -154,6 +162,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { useConfigStore } from '../stores/configStore'
+import { useUploadStore } from '../stores/uploadStore'
 import { uploadMultipleFiles } from '../utils/minio'
 import { formatFileSize } from '../utils/format'
 import { ElMessage } from 'element-plus'
@@ -171,11 +180,16 @@ const uploadRef = ref(null)
 
 // 状态管理
 const configStore = useConfigStore()
+const uploadStore = useUploadStore()
 
 // 响应式数据
-const fileList = ref([])
+const fileList = computed(() => uploadStore.pendingFiles)
 const uploading = ref(false)
 const completedCount = ref(0)
+const maxVisible = 5
+const showAll = ref(false)
+const displayedFiles = computed(() => showAll.value ? fileList.value : fileList.value.slice(0, maxVisible))
+const showList = defineModel('showList', { type: Boolean, default: true })
 
 // 上传设置
 const uploadSettings = ref({
@@ -222,7 +236,10 @@ const handleFileChange = (file) => {
     percentage: 0
   }
 
-  fileList.value.push(fileItem)
+  uploadStore.addFile(fileItem)
+  if (fileList.value.length <= maxVisible) {
+    showAll.value = false
+  }
 }
 
 const beforeUpload = (file) => {
@@ -230,13 +247,12 @@ const beforeUpload = (file) => {
   return false
 }
 
-const removeFile = (index) => {
-  fileList.value.splice(index, 1)
-}
+const removeFile = (file) => uploadStore.removeByUid(file.uid)
 
 const clearFiles = () => {
-  fileList.value = []
+  uploadStore.clear()
   completedCount.value = 0
+  showAll.value = false
 }
 
 const selectFiles = () => {
@@ -260,14 +276,13 @@ const startUpload = async () => {
 
   try {
     const server = configStore.selectedServer
+    const snapshotUids = fileList.value.map(f => f.uid)
     const files = fileList.value.map(f => f.raw)
 
     // 单个文件进度回调
     const onFileProgress = (index, progress) => {
-      if (fileList.value[index]) {
-        fileList.value[index].percentage = Math.round(progress.percentage || 0)
-        fileList.value[index].status = 'uploading'
-      }
+      const uid = snapshotUids[index]
+      if (uid) uploadStore.updateByUid(uid, { percentage: Math.round(progress.percentage || 0), status: 'uploading' })
     }
 
     // 总体进度回调
@@ -285,14 +300,12 @@ const startUpload = async () => {
 
     // 更新文件状态和结果
     results.forEach((result, index) => {
-      if (fileList.value[index]) {
-        if (result.error) {
-          fileList.value[index].status = 'error'
-          fileList.value[index].errorMessage = result.error
-        } else {
-          fileList.value[index].status = 'success'
-          fileList.value[index].result = result
-        }
+      const uid = snapshotUids[index]
+      if (!uid) return
+      if (result.error) {
+        uploadStore.updateByUid(uid, { status: 'error', errorMessage: result.error })
+      } else {
+        uploadStore.updateByUid(uid, { status: 'success', result })
       }
     })
 
@@ -300,6 +313,11 @@ const startUpload = async () => {
     const successFiles = results.filter(r => !r.error)
     if (successFiles.length > 0) {
       configStore.saveUploadRecord(successFiles)
+      // 主动通知对象浏览器刷新（立即 + 延时一次，缓解列表延迟）
+      try {
+        window.dispatchEvent(new Event('object-browser-refresh'))
+        setTimeout(() => window.dispatchEvent(new Event('object-browser-refresh')), 600)
+      } catch {}
       ElMessage.success(`成功上传 ${successFiles.length} 个文件`)
     }
 
@@ -489,4 +507,5 @@ onMounted(() => {
 .upload-settings {
   margin-top: 20px;
 }
+.more-tip { color:#666; font-size: 12px; margin-top: 6px; }
 </style>

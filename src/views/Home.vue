@@ -13,7 +13,7 @@
         </el-card>
       </el-col>
 
-      <!-- 中间：文件上传 -->
+      <!-- 中间：文件上传（隐藏列表） -->
       <el-col :span="8">
         <el-card>
           <template #header>
@@ -21,19 +21,19 @@
               <span>文件上传</span>
             </div>
           </template>
-          <FileUpload />
+          <FileUpload :show-list="false" />
         </el-card>
       </el-col>
 
-      <!-- 右侧：链接结果 -->
+      <!-- 右侧：待上传列表（替换原链接结果） -->
       <el-col :span="8">
         <el-card>
           <template #header>
             <div class="card-header">
-              <span>链接结果</span>
+              <span>待上传列表</span>
             </div>
           </template>
-          <LinkResult />
+          <UploadPendingList />
         </el-card>
       </el-col>
     </el-row>
@@ -61,7 +61,7 @@
 <script setup>
 import ServerConfig from '../components/ServerConfig.vue'
 import FileUpload from '../components/FileUpload.vue'
-import LinkResult from '../components/LinkResult.vue'
+import UploadPendingList from '../components/UploadPendingList.vue'
 import ObjectBrowser from '../components/ObjectBrowser.vue'
 </script>
 
