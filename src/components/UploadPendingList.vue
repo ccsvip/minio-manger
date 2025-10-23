@@ -56,7 +56,7 @@ import { Document, Picture, Check, Close, Loading } from '@element-plus/icons-vu
 
 const uploadStore = useUploadStore()
 const fileList = computed(() => uploadStore.pendingFiles)
-const maxVisible = 5
+const maxVisible = 3
 const showAll = ref(false)
 const displayedFiles = computed(() => showAll.value ? fileList.value : fileList.value.slice(0, maxVisible))
 

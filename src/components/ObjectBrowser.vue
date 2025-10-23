@@ -1,7 +1,7 @@
 <template>
   <div class="object-browser">
     <div class="toolbar">
-      <el-input v-model="prefix" placeholder="输入前缀(目录)过滤，例如 images/" clearable class="prefix-input"/>
+      <el-input v-model="searchTerm" placeholder="搜索文件名（模糊匹配）" clearable class="search-input"/>
       <el-button type="primary" :loading="loading" @click="load">刷新</el-button>
       <div class="toolbar-right">
         <el-button size="small" @click="selectAll" :disabled="!filteredObjects.length">全选</el-button>
@@ -22,7 +22,7 @@
       @selection-change="onSelectionChange"
     >
       <el-table-column type="selection" width="48" />
-      <el-table-column label="缩略图" width="140">
+      <el-table-column label="缩略图" width="240">
         <template #default="{row}">
           <div class="thumb-cell">
             <img v-if="isImage(row.key) && thumbs[row.key]" :src="thumbs[row.key]" class="thumb" @click="openPreview(row)"/>
@@ -38,7 +38,7 @@
       <el-table-column prop="size" label="大小" width="100">
         <template #default="{row}">{{ formatSize(row.size) }}</template>
       </el-table-column>
-      <el-table-column prop="lastModified" label="更新时间" width="180"/>
+      <el-table-column prop="lastModified" label="更新时间" width="260"/>
       <el-table-column label="操作" width="260">
         <template #default="{row}">
           <el-button size="small" @click="openPreview(row)">预览</el-button>
@@ -76,10 +76,18 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 const configStore = useConfigStore()
 const server = computed(() => configStore.selectedServer)
 
-const prefix = ref('')
+const searchTerm = ref('')
 const objects = ref([])
 const RECYCLE_BIN_PREFIX = 'recycle-bin'
-const filteredObjects = computed(() => (objects.value || []).filter(o => !o.key?.startsWith(`${RECYCLE_BIN_PREFIX}/`)))
+const filteredObjects = computed(() => {
+  const base = (objects.value || []).filter(o => !o.key?.startsWith(`${RECYCLE_BIN_PREFIX}/`))
+  const q = (searchTerm.value || '').trim().toLowerCase()
+  if (!q) return base
+  return base.filter(o => {
+    const name = (displayName(o.key) || '').toLowerCase()
+    return name.includes(q) || String(o.key).toLowerCase().includes(q)
+  })
+})
 const loading = ref(false)
 const thumbs = ref({})
 const previewVisible = ref(false)
@@ -161,7 +169,7 @@ const load = async () => {
   if (!server.value) return
   loading.value = true
   try {
-    const res = await listObjects(server.value, { prefix: prefix.value, maxKeys: 200 })
+    const res = await listObjects(server.value, { prefix: '', maxKeys: 200 })
     objects.value = res.objects || []
     // 预取图片缩略图
     const imgKeys = objects.value.map(o => o.key).filter(isImage)
@@ -241,8 +249,7 @@ const debounce = (fn, delay = 400) => {
 }
 const scheduleLoad = debounce(() => load())
 
-// 1) 前缀变化时（防抖刷新）
-watch(prefix, () => scheduleLoad())
+// 模糊搜索为前端过滤，不触发后端刷新
 
 // 2) 服务器配置变化时（endpoint/bucket变化刷新）
 watch(() => server.value && `${server.value.endpoint}|${server.value.bucket}`,
@@ -338,10 +345,10 @@ const copyMd = async () => {
 <style scoped>
 .object-browser { width: 100%; }
 .toolbar { display:flex; gap:8px; margin-bottom:10px; align-items:center; flex-wrap: wrap; }
-.prefix-input { max-width: 320px; }
+.search-input { max-width: 320px; }
 .toolbar-right { display:flex; gap:8px; margin-left:auto; flex-wrap: wrap; }
-.thumb-cell { display:flex; align-items:center; justify-content:center; }
-.thumb { width: 100px; height: 75px; object-fit: contain; background: #fff; border: 1px solid #eee; border-radius: 4px; cursor: zoom-in; display:block; }
-.thumb.placeholder { width: 100px; height: 75px; border: 1px dashed #ddd; color:#aaa; display:flex; align-items:center; justify-content:center; font-size:12px; }
+.thumb-cell { width: 200px; height: 120px; display:flex; align-items:center; justify-content:center; background: #fff; border: 1px solid #eee; border-radius: 4px; }
+.thumb { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; cursor: zoom-in; display:block; }
+.thumb.placeholder { width: 100%; height: 100%; border: 0; color:#aaa; display:flex; align-items:center; justify-content:center; font-size:12px; background: transparent; }
 .image-preview { display:flex; align-items:center; justify-content:center; min-height: 60vh; }
 </style>
