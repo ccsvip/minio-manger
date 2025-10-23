@@ -3,8 +3,24 @@
     <div class="toolbar">
       <el-input v-model="prefix" placeholder="输入前缀(目录)过滤，例如 images/" clearable class="prefix-input"/>
       <el-button type="primary" :loading="loading" @click="load">刷新</el-button>
+      <div class="toolbar-right">
+        <el-button size="small" @click="selectAll" :disabled="!filteredObjects.length">全选</el-button>
+        <el-button size="small" @click="invertSelection" :disabled="!filteredObjects.length">反选</el-button>
+        <el-button size="small" @click="clearSelection" :disabled="!selectedCount">清空选择</el-button>
+        <el-button size="small" type="danger" @click="batchDelete" :disabled="!selectedCount">批量删除</el-button>
+      </div>
     </div>
-    <el-table :data="objects" height="420" v-loading="loading" size="small">
+    <el-table
+      ref="tableRef"
+      :data="filteredObjects"
+      row-key="key"
+      reserve-selection
+      height="420"
+      v-loading="loading"
+      size="small"
+      @selection-change="onSelectionChange"
+    >
+      <el-table-column type="selection" width="48" />
       <el-table-column label="缩略图" width="110">
         <template #default="{row}">
           <div class="thumb-cell">
@@ -36,9 +52,9 @@
   </template>
 
 <script setup>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, computed, watch, onBeforeUnmount } from 'vue'
 import { useConfigStore } from '../stores/configStore'
-import { listObjects, getObjectUrl, moveObject, deleteFile } from '../utils/minio'
+import { listObjects, getObjectUrl, moveObject, deleteFile, deleteFiles } from '../utils/minio'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 const configStore = useConfigStore()
@@ -46,11 +62,16 @@ const server = computed(() => configStore.selectedServer)
 
 const prefix = ref('')
 const objects = ref([])
+const RECYCLE_BIN_PREFIX = 'recycle-bin'
+const filteredObjects = computed(() => (objects.value || []).filter(o => !o.key?.startsWith(`${RECYCLE_BIN_PREFIX}/`)))
 const loading = ref(false)
 const thumbs = ref({})
 const previewVisible = ref(false)
 const previewUrl = ref('')
 const previewKey = ref('')
+const tableRef = ref(null)
+const selectedRows = ref([])
+const selectedCount = computed(() => selectedRows.value.length)
 
 const isImage = (key) => {
   const lower = key.toLowerCase()
@@ -77,6 +98,8 @@ const load = async () => {
     // 预取图片缩略图
     const imgKeys = objects.value.map(o => o.key).filter(isImage)
     await Promise.all(imgKeys.map(k => ensureThumb(k)))
+    // 清空已选，避免脏选择
+    clearSelection()
   } catch (e) {
     ElMessage.error('加载对象失败: ' + e.message)
   } finally {
@@ -116,10 +139,10 @@ const rename = async (row) => {
 
 const remove = async (row) => {
   try {
-    await ElMessageBox.confirm(`确定删除对象 "${row.key}" 吗？将移入回收站。`, '删除确认', { type: 'warning' })
+    await ElMessageBox.confirm(`确定删除对象 "${row.key}" 吗？此操作不可恢复。`, '删除确认', { type: 'warning' })
     const res = await deleteFile(server.value, row.key)
     if (res.success) {
-      ElMessage.success(res.message || '已移入回收站')
+      ElMessage.success(res.message || '已删除')
       load()
     } else {
       ElMessage.error('删除失败: ' + res.message)
@@ -139,12 +162,67 @@ const formatSize = (n) => {
 }
 
 onMounted(load)
+
+// 自动刷新逻辑
+const debounce = (fn, delay = 400) => {
+  let t
+  return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), delay) }
+}
+const scheduleLoad = debounce(() => load())
+
+// 1) 前缀变化时（防抖刷新）
+watch(prefix, () => scheduleLoad())
+
+// 2) 服务器配置变化时（endpoint/bucket变化刷新）
+watch(() => server.value && `${server.value.endpoint}|${server.value.bucket}`,
+  () => scheduleLoad())
+
+// 3) 上传历史变化时（上传成功后自动刷新列表）
+configStore.$subscribe((mutation) => {
+  if (mutation.events?.key === 'uploadHistory') scheduleLoad()
+})
+
+// 4) 页面重新获得焦点时刷新
+const onFocus = () => scheduleLoad()
+window.addEventListener('focus', onFocus)
+onBeforeUnmount(() => window.removeEventListener('focus', onFocus))
+
+// 选择与批量操作
+const onSelectionChange = (rows) => { selectedRows.value = rows || [] }
+const clearSelection = () => { tableRef.value && tableRef.value.clearSelection() }
+const selectAll = () => {
+  if (!tableRef.value) return
+  clearSelection()
+  filteredObjects.value.forEach(r => tableRef.value.toggleRowSelection(r, true))
+}
+const invertSelection = () => {
+  if (!tableRef.value) return
+  const set = new Set((selectedRows.value || []).map(r => r.key))
+  filteredObjects.value.forEach(r => tableRef.value.toggleRowSelection(r, !set.has(r.key)))
+}
+const batchDelete = async () => {
+  if (!selectedRows.value.length) return
+  try {
+    await ElMessageBox.confirm(`确认删除选中的 ${selectedRows.value.length} 个对象？此操作不可恢复。`, '批量删除', { type: 'warning' })
+    const keys = selectedRows.value.map(r => r.key)
+    const res = await deleteFiles(server.value, keys)
+    if ((res.errors || []).length) {
+      ElMessage.warning(`部分失败：成功 ${res.deleted?.length || 0}，失败 ${res.errors.length}`)
+    } else {
+      ElMessage.success(`已删除 ${keys.length} 个对象`)
+    }
+    await load()
+  } catch (e) {
+    if (e !== 'cancel') ElMessage.error('批量删除失败: ' + (e.message || e))
+  }
+}
 </script>
 
 <style scoped>
 .object-browser { width: 100%; }
-.toolbar { display:flex; gap:8px; margin-bottom:10px; }
+.toolbar { display:flex; gap:8px; margin-bottom:10px; align-items:center; flex-wrap: wrap; }
 .prefix-input { max-width: 320px; }
+.toolbar-right { display:flex; gap:8px; margin-left:auto; flex-wrap: wrap; }
 .thumb-cell { display:flex; align-items:center; justify-content:center; }
 .thumb { width: 80px; height: 60px; object-fit: cover; border: 1px solid #eee; border-radius: 4px; cursor: zoom-in; }
 .thumb.placeholder { width: 80px; height: 60px; border: 1px dashed #ddd; color:#aaa; display:flex; align-items:center; justify-content:center; font-size:12px; }

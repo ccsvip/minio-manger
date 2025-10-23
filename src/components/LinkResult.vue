@@ -295,7 +295,7 @@ const showPreview = (file) => {
 const deleteFile = async (file) => {
   try {
     await ElMessageBox.confirm(
-      `确定要删除文件 "${file.originalName}" 吗？将移入回收站，可在后端恢复。`,
+      `确定要删除文件 "${file.originalName}" 吗？此操作不可恢复。`,
       '确认删除',
       {
         confirmButtonText: '删除',
@@ -313,7 +313,7 @@ const deleteFile = async (file) => {
       if (objectName) {
         const result = await deleteMinioFile(server, objectName)
         if (result.success) {
-          ElMessage.success('文件删除成功')
+          ElMessage.success('文件已删除')
         } else {
           ElMessage.error('文件删除失败: ' + result.message)
         }

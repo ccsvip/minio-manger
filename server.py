@@ -242,7 +242,7 @@ def _build_sdk_client_from_payload(payload: Optional[dict] = None):
     )
 
 # 回收站配置
-RECYCLE_BIN_ENABLED = os.getenv('RECYCLE_BIN_ENABLED', 'true').lower() == 'true'
+RECYCLE_BIN_ENABLED = os.getenv('RECYCLE_BIN_ENABLED', 'false').lower() == 'true'
 RECYCLE_BIN_PREFIX = os.getenv('RECYCLE_BIN_PREFIX', 'recycle-bin')
 
 def _payload():
@@ -511,7 +511,7 @@ def delete_objects(bucket):
             return jsonify({'success': False, 'message': 'MinIO SDK未安装，无法删除对象'}), 500
         data = _payload()
         items: List[Dict[str, str]] = data.get('keys') or []
-        permanent = str(data.get('permanent', request.args.get('permanent', 'false'))).lower() == 'true'
+        permanent = str(data.get('permanent', request.args.get('permanent', 'true'))).lower() == 'true'
         if not items:
             return jsonify({'error': '缺少参数 keys'}), 400
         client = _build_sdk_client_from_payload(data)
@@ -666,7 +666,7 @@ if __name__ == '__main__':
     print("  GET /objects/<bucket>/url?key= - 对象读取URL")
     print("  POST /objects/<bucket>/move - 移动/重命名")
     print("  PATCH /objects/<bucket>/meta - 更新元数据")
-    print("  DELETE /objects/<bucket> - 删除(默认软删除)")
+    print("  DELETE /objects/<bucket> - 删除(默认永久删除)")
     print("  GET /objects/<bucket>/versions - 列举版本")
     if RECYCLE_BIN_ENABLED:
         print("  GET /recycle/<bucket> - 回收站列表")

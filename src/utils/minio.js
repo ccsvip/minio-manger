@@ -261,7 +261,7 @@ export const getFileInfo = async (serverConfig, objectName) => {
 export const deleteFile = async (serverConfig, objectName) => {
   try {
     const resp = await fetch(
-      `${API_BASE_URL}/objects/${encodeURIComponent(serverConfig.bucket)}?permanent=false`,
+      `${API_BASE_URL}/objects/${encodeURIComponent(serverConfig.bucket)}?permanent=true`,
       {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
@@ -279,10 +279,34 @@ export const deleteFile = async (serverConfig, objectName) => {
       throw new Error(data.message || '删除失败')
     }
     const hasError = (data.errors || []).length > 0
-    return { success: !hasError, message: hasError ? '部分删除失败' : '文件已移入回收站' }
+    return { success: !hasError, message: hasError ? '部分删除失败' : '文件已删除' }
   } catch (error) {
     return { success: false, message: error.message }
   }
+}
+
+// 批量删除（永久删除）
+export const deleteFiles = async (serverConfig, objectNames = []) => {
+  if (!objectNames.length) return { success: true, deleted: [], errors: [] }
+  const resp = await fetch(
+    `${API_BASE_URL}/objects/${encodeURIComponent(serverConfig.bucket)}?permanent=true`,
+    {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        keys: objectNames.map(k => ({ key: k })),
+        endpoint: serverConfig.endpoint,
+        accessKey: serverConfig.accessKey,
+        secretKey: serverConfig.secretKey
+      }),
+      mode: 'cors'
+    }
+  )
+  const data = await resp.json()
+  if (!resp.ok || data.success === false) {
+    throw new Error(data.message || '批量删除失败')
+  }
+  return data
 }
 
 // 列举对象
