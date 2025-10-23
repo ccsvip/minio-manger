@@ -25,7 +25,10 @@
       <el-table-column label="缩略图" width="240">
         <template #default="{row}">
           <div class="thumb-cell">
-            <img v-if="isImage(row.key) && thumbs[row.key]" :src="thumbs[row.key]" class="thumb" @click="openPreview(row)"/>
+            <img v-if="thumbs[row.key]" :src="thumbs[row.key]" class="thumb" @click="openPreview(row)"/>
+            <div v-else-if="isVideo(row.key)" class="thumb placeholder video-placeholder">
+              <el-icon class="video-icon"><VideoPlay /></el-icon>
+            </div>
             <div v-else class="thumb placeholder">无</div>
           </div>
         </template>
@@ -78,6 +81,7 @@ import { useConfigStore } from '../stores/configStore'
 import { listObjects, getObjectUrl, moveObject, deleteFile, deleteFiles, getObjectMeta } from '../utils/minio'
 import { copyToClipboard } from '../utils/format'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { VideoPlay } from '@element-plus/icons-vue'
 
 const configStore = useConfigStore()
 const server = computed(() => configStore.selectedServer)
@@ -143,12 +147,59 @@ const isVideo = (key) => {
   return ['.mp4','.webm','.ogg','.mov','.mkv','.flv','.avi','.wmv','.m3u8'].some(ext => lower.endsWith(ext))
 }
 
+const extractVideoThumbnail = async (videoUrl) => {
+  return new Promise((resolve) => {
+    const video = document.createElement('video')
+    video.crossOrigin = 'anonymous'
+    video.src = videoUrl
+    video.currentTime = 1
+    
+    const onLoadedMetadata = () => {
+      try {
+        const canvas = document.createElement('canvas')
+        canvas.width = video.videoWidth || 200
+        canvas.height = video.videoHeight || 120
+        const ctx = canvas.getContext('2d')
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+        resolve(canvas.toDataURL('image/jpeg', 0.7))
+      } catch (e) {
+        resolve(null)
+      } finally {
+        video.removeEventListener('loadedmetadata', onLoadedMetadata)
+        video.removeEventListener('error', onError)
+      }
+    }
+    
+    const onError = () => {
+      resolve(null)
+      video.removeEventListener('loadedmetadata', onLoadedMetadata)
+      video.removeEventListener('error', onError)
+    }
+    
+    video.addEventListener('loadedmetadata', onLoadedMetadata)
+    video.addEventListener('error', onError)
+    setTimeout(() => {
+      video.removeEventListener('loadedmetadata', onLoadedMetadata)
+      video.removeEventListener('error', onError)
+      resolve(null)
+    }, 10000)
+  })
+}
+
 const ensureThumb = async (key) => {
-  if (!isImage(key)) return
   if (thumbs.value[key]) return
+  
   try {
     const url = await getObjectUrl(server.value, key, { disposition: 'inline', expiresSec: 300 })
-    thumbs.value[key] = url
+    
+    if (isVideo(key)) {
+      const thumb = await extractVideoThumbnail(url)
+      if (thumb) {
+        thumbs.value[key] = thumb
+      }
+    } else if (isImage(key)) {
+      thumbs.value[key] = url
+    }
   } catch (e) {
     // 忽略缩略图失败
   }
@@ -184,9 +235,9 @@ const load = async () => {
   try {
     const res = await listObjects(server.value, { prefix: '', maxKeys: 200 })
     objects.value = res.objects || []
-    // 预取图片缩略图
-    const imgKeys = objects.value.map(o => o.key).filter(isImage)
-    await Promise.all(imgKeys.map(k => ensureThumb(k)))
+    // 预取图片和视频缩略图（视频缩略图会异步生成）
+    const mediaKeys = objects.value.map(o => o.key).filter(k => isImage(k) || isVideo(k))
+    await Promise.all(mediaKeys.map(k => ensureThumb(k)))
     // 不再预取元数据，避免额外请求与服务端压力；显示名优先用历史或key
     // 清空已选，避免脏选择
     clearSelection()
@@ -382,6 +433,8 @@ const copyMd = async () => {
 .thumb-cell { width: 200px; height: 120px; display:flex; align-items:center; justify-content:center; background: #fff; border: 1px solid #eee; border-radius: 4px; }
 .thumb { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; cursor: zoom-in; display:block; }
 .thumb.placeholder { width: 100%; height: 100%; border: 0; color:#aaa; display:flex; align-items:center; justify-content:center; font-size:12px; background: transparent; }
+.thumb.placeholder.video-placeholder { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: #fff; }
+.video-icon { font-size: 32px; }
 .media-preview { display:flex; align-items:center; justify-content:center; min-height: 60vh; background: #f5f5f5; }
 .media-preview img, .media-preview video { max-width: 100%; max-height: 70vh; }
 </style>
